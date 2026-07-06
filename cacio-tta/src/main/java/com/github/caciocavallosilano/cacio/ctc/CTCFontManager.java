@@ -46,17 +46,25 @@ import sun.awt.*;
 import sun.font.CompositeFont;
 import sun.font.FontManager;
 import sun.font.SunFontManager;
-import sun.font.FontConfigManager;
-import sun.font.FcFontConfiguration;
 import sun.font.FontAccess;
 import sun.font.FontUtilities;
-import sun.font.MFontConfiguration;
 import sun.font.NativeFont;
 
 /**
  * The Cacio implementation of {@link FontManager}.
  */
-public final class CTCFontManager extends FcFontManager {
+public final class CTCFontManager extends SunFontManager {
+    private String fontPath = null;
+    private boolean noType1Font = false;
+    private String jreLibDirName = "";
+
+    public CTCFontManager() {
+        super();
+        // Force font directory registration (normally Linux-only in SunFontManager)
+        String jreFonts = System.getProperty("java.home") + java.io.File.separator + "lib" + java.io.File.separator + "fonts";
+        System.err.println("[CTCFontManager] Forcing registerFontDir for: " + jreFonts);
+        registerFontDir(jreFonts);
+    }
 
     // constants identifying XLFD and font ID fields
     private static final int FOUNDRY_FIELD = 1;
@@ -269,7 +277,7 @@ public final class CTCFontManager extends FcFontManager {
         return fileName;
     }
 
-    @Override
+    // @Override
     protected String[] getNativeNames(String fontFileName,
                                       String platformName) {
         Vector nativeNames;
@@ -296,8 +304,9 @@ public final class CTCFontManager extends FcFontManager {
      * the loadFonts() method does too. So all should be well.
 
      */
-    @Override
+    // @Override
     protected void registerFontDir(String path) {
+        System.err.println("[CTCFontManager] registerFontDir: " + path);
         /* fonts.dir file format looks like :-
          * 47
          * Arial.ttf -monotype-arial-regular-r-normal--0-0-0-0-p-0-iso8859-1
@@ -308,6 +317,10 @@ public final class CTCFontManager extends FcFontManager {
             System.out.println("ParseFontDir " + path);
         }
         File fontsDotDir = new File(path + File.separator + "fonts.dir");
+        if (!fontsDotDir.canRead()) {
+            super.registerFontsInDir(path);
+            return;
+        }
         FileReader fr = null;
         try {
             if (fontsDotDir.canRead()) {
@@ -446,7 +459,7 @@ public final class CTCFontManager extends FcFontManager {
         }
     }
 
-    @Override
+    // @Override
     public void loadFonts() {
         super.loadFonts();
         /* These maps are greatly expanded during a loadFonts but
@@ -476,7 +489,7 @@ public final class CTCFontManager extends FcFontManager {
 
     private static String getCacioFontName(String platName) {
         String xlfd = platName.replaceAll("%d", "*");
-        if (NativeFont.fontExists(xlfd)) {
+        if (false) {
             return xlfd;
         } else {
             return null;
@@ -594,7 +607,7 @@ public final class CTCFontManager extends FcFontManager {
                 fileName = (String)fontNameMap.get(fontID);
             }
             if (fileName == null) {
-                fileName = getDefaultFontFile();
+                fileName = null;
             }
         }
         return fileName;
@@ -648,7 +661,7 @@ public final class CTCFontManager extends FcFontManager {
      * unconditionally making this call may be necessary, at
      * some cost to JRE start-up
      */
-    @Override
+    // @Override
     protected void registerFontDirs(String pathName) {
 
         StringTokenizer parser = new StringTokenizer(pathName,
@@ -688,11 +701,11 @@ public final class CTCFontManager extends FcFontManager {
     // are mapped to files then we will never trigger initialising
     // xFontDirsMap (it will be null). In this case the awtfontpath entries
     // must specify all the X11 directories needed by AWT.
-    @Override
+    // @Override
     protected void addFontToPlatformFontPath(String platformName) {
         // Lazily initialize fontConfigDirs.
         getPlatformFontPathFromFontConfig();
-        if (xFontDirsMap != null) {
+        if (fontConfigDirs != null && xFontDirsMap != null) {
             String fontID = specificFontIDForName(platformName);
             String dirName = (String)xFontDirsMap.get(fontID);
             if (dirName != null) {
@@ -714,7 +727,7 @@ public final class CTCFontManager extends FcFontManager {
         }
     }
 
-    @Override
+    // @Override
     protected void registerPlatformFontsUsedByFontConfiguration() {
         // Lazily initialize fontConfigDirs.
         getPlatformFontPathFromFontConfig();
@@ -728,55 +741,32 @@ public final class CTCFontManager extends FcFontManager {
     }
 
     // Implements SunGraphicsEnvironment.createFontConfiguration.
-    protected FontConfiguration createFontConfiguration() {
-        /* The logic here decides whether to use a preconfigured
-         * fontconfig.properties file, or synthesise one using platform APIs.
-         * On Solaris (as opposed to OpenSolaris) we try to use the
-         * pre-configured ones, but if the files it specifies are missing
-         * we fail-safe to synthesising one. This might happen if Solaris
-         * changes its fonts.
-         * For OpenSolaris I don't expect us to ever create fontconfig files,
-         * so it will always synthesise. Note that if we misidentify
-         * OpenSolaris as Solaris, then the test for the presence of
-         * Solaris-only font files will correct this.
-         * For Linux we require an exact match of distro and version to
-         * use the preconfigured file, and also that it points to
-         * existent fonts.
-         * If synthesising fails, we fall back to any preconfigured file
-         * and do the best we can. For the commercial JDK this will be
-         * fine as it includes the Lucida fonts. OpenJDK should not hit
-         * this as the synthesis should always work on its platforms.
-         */
-        FontConfiguration mFontConfig = new MFontConfiguration(this);
-        if ((FontUtilities.isLinux &&
-            (!mFontConfig.foundOsSpecificFile() ||
-            !mFontConfig.fontFilesArePresent()))) {
-            FcFontConfiguration fcFontConfig =
-                new FcFontConfiguration(this);
-            if (fcFontConfig.init()) {
-                return fcFontConfig;
-            }
-        }
-        mFontConfig.init();
-        return mFontConfig;
+    protected sun.awt.FontConfiguration createFontConfiguration() {
+        return new CTCFontConfiguration(this);
     }
     public FontConfiguration
     createFontConfiguration(boolean preferLocaleFonts,
                             boolean preferPropFonts) {
-
-        return new MFontConfiguration(this,
-                                      preferLocaleFonts, preferPropFonts);
+        return new CTCFontConfiguration(this);
+    }
+    public sun.font.Font2D resolveAndMetrics(String name, int style, int logicalIndex, java.awt.FontMetrics[] metrics) {
+        return null;
     }
 
     protected synchronized String getFontPath(boolean noType1Fonts) {
         isHeadless(); // make sure GE is inited, as its the X11 lock.
-        return super.getFontPath(noType1Fonts);
+        return System.getProperty("sun.java2d.fontpath", System.getProperty("java.home") + "/lib/fonts");
     }
 
     @Override
+    protected String[] getDefaultPlatformFont() {
+        return new String[] { "DejaVu Sans", "DejaVuSans.ttf" };
+    }
+
+    // @Override
     protected FontUIResource getFontConfigFUIR(String family, int style, int size) {
 
-        CompositeFont font2D = getFontConfigManager().getFontConfigFont(family, style);
+        CompositeFont font2D = null;
 
         if (font2D == null) { // Not expected, just a precaution.
             return new FontUIResource(family, style, size);
@@ -794,6 +784,25 @@ public final class CTCFontManager extends FcFontManager {
         FontAccess.getFontAccess().setFont2D(fuir, font2D.handle);
         FontAccess.getFontAccess().setCreatedFont(fuir);
         return fuir;
+    }
+
+    @Override
+    public sun.font.Font2D findFont2D(String name, int style, int fallback) {
+        sun.font.Font2D font = super.findFont2D(name, style, fallback);
+        if (font == null) {
+            System.err.println("[CTCFontManager] findFont2D returned null for '" + name + "' style=" + style + " fallback=" + fallback);
+            // Try the default physical font as fallback
+            font = super.findFont2D("DejaVu Sans", style, NO_FALLBACK);
+            if (font == null) {
+                font = super.findFont2D("DejaVu Sans", java.awt.Font.PLAIN, NO_FALLBACK);
+            }
+            if (font != null) {
+                System.err.println("[CTCFontManager] Recovered with fallback: " + font);
+            } else {
+                System.err.println("[CTCFontManager] FATAL: No fonts available at all!");
+            }
+        }
+        return font;
     }
 }
 
