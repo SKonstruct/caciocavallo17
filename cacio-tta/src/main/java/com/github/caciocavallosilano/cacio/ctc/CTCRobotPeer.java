@@ -127,8 +127,8 @@ public class CTCRobotPeer implements RobotPeer {
 
     @Override
     public void mouseWheel(int wheelAmt) {
-        // TODO Auto-generated method stub
-
+        // EventData reads button 4 as one notch up, anything else as one down.
+        CTCEventSource.getInstance().postEvent(mouseEvent(MouseEvent.MOUSE_WHEEL, wheelAmt < 0 ? 4 : 1, false));
     }
 
     private void keyEvent(int keycode, int id) {

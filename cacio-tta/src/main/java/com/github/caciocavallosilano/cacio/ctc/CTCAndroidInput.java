@@ -30,6 +30,10 @@ public class CTCAndroidInput {
                 mRobotPeer.keyPressUnchecked((char)i1);
                 break;
 
+            case EVENT_TYPE_SCROLL:
+                mRobotPeer.mouseWheel(i1);
+                break;
+
             case EVENT_TYPE_MOUSE_BUTTON:
                 if (i2 == 1) {
                     mRobotPeer.mousePress(i1);
